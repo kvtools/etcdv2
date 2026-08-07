@@ -97,6 +97,7 @@ func (s *Store) Get(ctx context.Context, key string, opts *store.ReadOptions) (p
 		if keyNotFound(err) {
 			return nil, store.ErrKeyNotFound
 		}
+
 		return nil, err
 	}
 
@@ -120,7 +121,11 @@ func (s *Store) Put(ctx context.Context, key string, value []byte, opts *store.W
 	}
 
 	_, err := s.client.Set(ctx, normalize(key), string(value), setOpts)
-	return err
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // Delete a value at "key".
@@ -133,6 +138,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 	if keyNotFound(err) {
 		return store.ErrKeyNotFound
 	}
+
 	return err
 }
 
@@ -143,8 +149,10 @@ func (s *Store) Exists(ctx context.Context, key string, opts *store.ReadOptions)
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return false, nil
 		}
+
 		return false, err
 	}
+
 	return true, nil
 }
 
@@ -252,6 +260,7 @@ func (s *Store) AtomicPut(ctx context.Context, key string, value []byte, previou
 	if previous != nil {
 		setOpts.PrevExist = etcd.PrevExist
 		setOpts.PrevIndex = previous.LastIndex
+
 		if previous.Value != nil {
 			setOpts.PrevValue = string(previous.Value)
 		}
@@ -274,6 +283,7 @@ func (s *Store) AtomicPut(ctx context.Context, key string, value []byte, previou
 				return false, nil, store.ErrKeyExists
 			}
 		}
+
 		return false, nil, err
 	}
 
@@ -313,6 +323,7 @@ func (s *Store) AtomicDelete(ctx context.Context, key string, previous *store.KV
 				return false, store.ErrKeyModified
 			}
 		}
+
 		return false, err
 	}
 
@@ -337,10 +348,12 @@ func (s *Store) List(ctx context.Context, directory string, opts *store.ReadOpti
 		if keyNotFound(err) {
 			return nil, store.ErrKeyNotFound
 		}
+
 		return nil, err
 	}
 
 	var kv []*store.KVPair
+
 	for _, n := range resp.Node.Nodes {
 		if n.Key == directory {
 			continue
@@ -353,6 +366,7 @@ func (s *Store) List(ctx context.Context, directory string, opts *store.ReadOpti
 			if err != nil {
 				return nil, err
 			}
+
 			kv = append(kv, pairs...)
 		}
 
@@ -367,6 +381,7 @@ func (s *Store) List(ctx context.Context, directory string, opts *store.ReadOpti
 			LastIndex: n.ModifiedIndex,
 		})
 	}
+
 	return kv, nil
 }
 
@@ -380,6 +395,7 @@ func (s *Store) DeleteTree(ctx context.Context, directory string) error {
 	if keyNotFound(err) {
 		return store.ErrKeyNotFound
 	}
+
 	return err
 }
 
@@ -391,6 +407,7 @@ func (s *Store) NewLock(_ context.Context, key string, opts *store.LockOptions) 
 
 	// Apply options on Lock.
 	var value string
+
 	if opts != nil {
 		if opts.Value != nil {
 			value = string(opts.Value)
@@ -456,6 +473,7 @@ func (l *etcdLock) Lock(ctx context.Context) (<-chan struct{}, error) {
 				if etcdError.Code != etcd.ErrorCodeNodeExist {
 					return nil, err
 				}
+
 				setOpts.PrevIndex = ^uint64(0)
 			}
 		} else {
@@ -519,13 +537,15 @@ func (l *etcdLock) holdLock(ctx context.Context, key string, lockHeld chan struc
 	update := time.NewTicker(l.ttl / 3)
 	defer update.Stop()
 
-	var err error
 	setOpts := &etcd.SetOptions{TTL: l.ttl}
+
+	var err error
 
 	for {
 		select {
 		case <-update.C:
 			setOpts.PrevIndex = l.last.Node.ModifiedIndex
+
 			l.last, err = l.client.Set(ctx, key, "", setOpts)
 			if err != nil {
 				return
@@ -548,6 +568,7 @@ func (l *etcdLock) waitLock(ctx context.Context, key string, errorCh chan error,
 			errorCh <- err
 			return
 		}
+
 		if event.Action == "delete" || event.Action == "compareAndDelete" || event.Action == "expire" {
 			free <- true
 			return
@@ -569,6 +590,7 @@ func (l *etcdLock) Unlock(ctx context.Context) error {
 		delOpts := &etcd.DeleteOptions{
 			PrevIndex: l.last.Node.ModifiedIndex,
 		}
+
 		_, err := l.client.Delete(ctx, l.mutexKey, delOpts)
 		if err != nil {
 			return err
@@ -591,6 +613,7 @@ func keyNotFound(err error) bool {
 		etcdError.Code == etcd.ErrorCodeNotDir {
 		return true
 	}
+
 	return false
 }
 
